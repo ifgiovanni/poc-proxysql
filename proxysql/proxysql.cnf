@@ -1,0 +1,89 @@
+# ProxySQL — configuración inicial (se carga al primer arranque).
+# Hostgroups:
+#   10 = writers (master)
+#   20 = readers (réplica)
+
+datadir="/var/lib/proxysql"
+errorlog="/var/lib/proxysql/proxysql.log"
+
+admin_variables=
+{
+    admin_credentials="admin:admin"
+    mysql_ifaces="0.0.0.0:6032"
+}
+
+mysql_variables=
+{
+    threads=2
+    max_connections=1024
+    interfaces="0.0.0.0:6033"
+    default_schema="demo"
+    server_version="8.0.36"
+    monitor_username="monitor"
+    monitor_password="monitor"
+    monitor_connect_interval=2000
+    monitor_ping_interval=2000
+    monitor_read_only_interval=1500
+    connect_retries_on_failure=10
+}
+
+mysql_servers =
+(
+    {
+        address="mysql-master"
+        port=3306
+        hostgroup=10
+        max_connections=100
+        comment="master / writes"
+    },
+    {
+        address="mysql-replica"
+        port=3306
+        hostgroup=20
+        max_connections=100
+        comment="replica / reads"
+    }
+)
+
+# Si un nodo cambia read_only, ProxySQL lo mueve entre hostgroups.
+mysql_replication_hostgroups =
+(
+    {
+        writer_hostgroup=10
+        reader_hostgroup=20
+        comment="master-replica"
+    }
+)
+
+mysql_users =
+(
+    {
+        username="app_user"
+        password="app_pass"
+        default_hostgroup=10
+        transaction_persistent=1
+        active=1
+    }
+)
+
+# Reglas simples:
+# 1) SELECT ... FOR UPDATE -> master (puede escribir después)
+# 2) SELECT ...            -> réplica
+# 3) todo lo demás         -> master (default_hostgroup)
+mysql_query_rules =
+(
+    {
+        rule_id=1
+        active=1
+        match_digest="^SELECT.*FOR UPDATE"
+        destination_hostgroup=10
+        apply=1
+    },
+    {
+        rule_id=2
+        active=1
+        match_digest="^SELECT"
+        destination_hostgroup=20
+        apply=1
+    }
+)

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MySQL + ProxySQL PoC</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">PoC local</p>
+      <h1>MySQL réplica + ProxySQL</h1>
+      <p class="lede">Escribís acá, leés acá. ProxySQL decide si va al master o a la réplica.</p>
+    </header>
+
+    {% if error %}
+    <p class="banner error">No pude hablar con ProxySQL/MySQL: {{ error }}</p>
+    {% endif %}
+
+    {% if last_write %}
+    <p class="banner ok">
+      Escritura #{{ last_write.id }} fue a
+      <strong>{{ last_write.hostname }}</strong>
+      (server_id={{ last_write.server_id }})
+    </p>
+    {% endif %}
+
+    <section class="panel">
+      <h2>Escribir</h2>
+      <p class="hint">El INSERT debería ir al <em>master</em> (server_id=1).</p>
+      <form action="{{ url_for('write') }}" method="post">
+        <label for="body">Mensaje</label>
+        <div class="row">
+          <input id="body" name="body" type="text" maxlength="255" placeholder="hola desde la UI" required autofocus>
+          <button type="submit">Insertar</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Leer</h2>
+        <p class="badge" id="read-badge" title="Nodo que atendió el SELECT">
+          {{ read_hostname }} · server_id={{ read_server_id }}
+        </p>
+      </div>
+      <p class="hint">El SELECT debería ir a la <em>réplica</em> (server_id=2). Se refresca solo.</p>
+      <ul class="messages" id="messages">
+        {% if messages %}
+          {% for m in messages %}
+          <li>
+            <span class="id">#{{ m.id }}</span>
+            <span class="time">{{ m.created_at }}</span>
+            <span class="body">{{ m.body }}</span>
+          </li>
+          {% endfor %}
+        {% else %}
+          <li class="empty">Todavía no hay mensajes.</li>
+        {% endif %}
+      </ul>
+    </section>
+  </main>
+
+  <script>
+    async function refreshMessages() {
+      try {
+        const res = await fetch("/api/messages");
+        if (!res.ok) return;
+        const data = await res.json();
+        const badge = document.getElementById("read-badge");
+        badge.textContent = `${data.hostname} · server_id=${data.server_id}`;
+
+        const list = document.getElementById("messages");
+        if (!data.messages.length) {
+          list.innerHTML = '<li class="empty">Todavía no hay mensajes.</li>';
+          return;
+        }
+        list.innerHTML = data.messages.map((m) => `
+          <li>
+            <span class="id">#${m.id}</span>
+            <span class="time">${m.created_at}</span>
+            <span class="body"></span>
+          </li>
+        `).join("");
+        [...list.querySelectorAll(".body")].forEach((el, i) => {
+          el.textContent = data.messages[i].body;
+        });
+      } catch (_) {
+        /* silencioso: si ProxySQL parpadea, el próximo poll reintenta */
+      }
+    }
+    setInterval(refreshMessages, 3000);
+  </script>
+</body>
+</html>
